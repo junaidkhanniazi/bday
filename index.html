@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Happy Birthday</title>
+<style>
+  :root{ --ink:#fdf1e6; --accent:#ffb0a0; }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;overflow:hidden;background:#0a0710;color:var(--ink);
+    font-family:"Georgia","Times New Roman",serif;-webkit-tap-highlight-color:transparent}
+  #stage{position:fixed;inset:0;z-index:1}
+  #stage canvas{display:block}
+
+  /* ---------- film ---------- */
+  #film{position:fixed;inset:0;z-index:2;pointer-events:none}
+  #vig{position:absolute;inset:0;
+    background:radial-gradient(ellipse at 50% 52%, transparent 34%, rgba(0,0,0,.34) 72%, rgba(0,0,0,.78) 100%)}
+  #grain{position:absolute;inset:-130px;opacity:.13;mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='170' height='170'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/></filter><rect width='170' height='170' filter='url(%23n)' opacity='.6'/></svg>");
+    animation:gr .55s steps(3) infinite}
+  @keyframes gr{0%{transform:translate(0,0)}33%{transform:translate(-16px,10px)}66%{transform:translate(13px,-14px)}100%{transform:translate(0,0)}}
+  .bar{position:absolute;left:0;right:0;height:7vh;background:#000}
+  #barT{top:0} #barB{bottom:0}
+
+  /* ---------- dialogue ---------- */
+  #ui{position:fixed;inset:0;z-index:3;pointer-events:none;
+    display:flex;flex-direction:column;justify-content:flex-end;align-items:center;
+    padding:0 24px calc(7vh + 26px)}
+  #line{
+    max-width:min(90vw,720px);text-align:center;
+    font-size:clamp(17px,2.7vw,27px);line-height:1.6;
+    opacity:0;transform:translateY(14px);
+    transition:opacity .45s ease, transform .45s ease;
+    text-shadow:0 2px 26px rgba(0,0,0,.9), 0 0 60px rgba(0,0,0,.6)
+  }
+  #line.on{opacity:1;transform:translateY(0)}
+  #line .who{display:block;font-size:11px;letter-spacing:.3em;text-transform:uppercase;
+    opacity:.5;margin-bottom:12px;font-style:normal}
+  #line .accent{color:var(--accent)}
+
+  #choices{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;margin-top:26px;
+    opacity:0;transform:translateY(14px);transition:opacity .45s ease, transform .45s ease}
+  #choices.on{opacity:1;transform:translateY(0);pointer-events:auto}
+  .choice{
+    background:rgba(10,7,16,.42);color:var(--ink);
+    border:1px solid rgba(253,241,230,.34);border-radius:999px;
+    padding:13px 26px;font-family:inherit;font-size:clamp(14px,1.9vw,18px);
+    cursor:pointer;backdrop-filter:blur(9px);transition:all .22s ease
+  }
+  .choice:hover{background:rgba(253,241,230,.94);color:#140d18;border-color:transparent;transform:translateY(-2px)}
+
+  /* ---------- controls hint ---------- */
+  #ctl{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(7vh + 22px);z-index:4;
+    font-size:11px;letter-spacing:.28em;text-transform:uppercase;opacity:.62;
+    transition:opacity .5s ease;pointer-events:none;text-align:center}
+  #ctl.gone{opacity:0}
+  #ctl b{font-weight:400;border:1px solid rgba(253,241,230,.42);border-radius:5px;
+    padding:3px 9px;margin:0 3px;font-size:12px}
+
+  /* ---------- title card ---------- */
+  #card{position:fixed;inset:0;z-index:5;display:grid;place-items:center;text-align:center;
+    background:#0a0710;transition:opacity 1.2s ease;padding:30px}
+  #card.gone{opacity:0;pointer-events:none}
+  #card h1{font-size:clamp(26px,5vw,52px);font-weight:400;letter-spacing:.01em;line-height:1.3}
+  #card p{margin-top:22px;font-size:13px;letter-spacing:.26em;text-transform:uppercase;opacity:.5}
+  #card button{margin-top:40px;background:none;border:1px solid rgba(253,241,230,.4);
+    color:var(--ink);border-radius:999px;padding:14px 40px;font-family:inherit;
+    font-size:15px;letter-spacing:.16em;text-transform:uppercase;cursor:pointer;transition:all .25s ease}
+  #card button:hover{background:var(--ink);color:#0a0710;border-color:transparent}
+
+  /* ---------- finale ---------- */
+  #fin{position:fixed;inset:0;z-index:4;display:grid;place-items:center;text-align:center;
+    opacity:0;pointer-events:none;transition:opacity 1.6s ease;padding:30px}
+  #fin.on{opacity:1}
+  #fin .hb{font-size:clamp(34px,8vw,96px);line-height:1.15;letter-spacing:-.015em}
+  #fin .nm{color:var(--accent)}
+  #fin .sub{margin-top:26px;font-size:clamp(14px,2.2vw,21px);font-style:italic;opacity:.85;line-height:1.7;
+    max-width:min(88vw,640px);margin-left:auto;margin-right:auto}
+</style>
+</head>
+<body>
+
+<div id="stage"></div>
+
+<div id="film">
+  <div id="vig"></div><div id="grain"></div>
+  <div class="bar" id="barT"></div><div class="bar" id="barB"></div>
+</div>
+
+<div id="ui">
+  <div id="line"></div>
+  <div id="choices"></div>
+</div>
+
+<div id="ctl"><b>&larr;</b><b>&rarr;</b> se chalo &nbsp;&middot;&nbsp; ya screen ke kinare par tap karo</div>
+
+<div id="fin">
+  <div>
+    <div class="hb">Happy Birthday<br><span class="nm" id="finName">Ayesha</span></div>
+    <div class="sub" id="finSub">— yahan apni asli baat likho —</div>
+  </div>
+</div>
+
+<div id="card">
+  <div>
+    <h1 id="cardTitle">Aaj raat baarah baje</h1>
+    <p>ek chhoti si kahani</p>
+    <button id="start">shuru karo</button>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { makeCharacter, pose, poseSurprise } from './characters.js';
+
+/* =========================================================
+   CONFIG - sirf yeh badalna hai
+   ========================================================= */
+const CONFIG = {
+  herName : 'Ayesha',
+  hisName : 'Junaid',
+  accent  : '#ffb0a0',
+
+  cardTitle : 'Aaj raat baarah baje',
+  finalLine : '— yahan apni asli baat likho —',
+
+  // Kahani. who: 'boy' ya 'her'. choices ho to wo jawab chunti hai.
+  script: [
+    { who:'boy', text:'Ruko... bhaago mat.' },
+    { who:'boy', text:'Main itni door se aaya hoon.' },
+    { who:'her', choices:['Kaun ho tum?', 'Main tumhara intezaar kar rahi thi.'] },
+    { who:'boy', text:'Wohi jo har roz aata hai. Bas aaj tum dekh sakti ho.' },
+    { who:'boy', text:'Aaj ka din tumhara hai.' },
+    { who:'her', choices:['Tumhein yaad tha?', 'Tum bohat door ho...'] },
+    { who:'boy', text:'Faasla sirf zameen par hota hai.' },
+    { who:'boy', text:'Ek baat kehni hai. Idhar aao.' },
+    { who:'kneel' },                                   // yahan wo ghutno par baithta hai
+    { who:'boy', text:'Yeh tumhare liye.' },
+    { who:'finale' },
+  ],
+};
+document.documentElement.style.setProperty('--accent', CONFIG.accent);
+document.getElementById('finName').textContent = CONFIG.herName;
+document.getElementById('finSub').textContent  = CONFIG.finalLine;
+document.getElementById('cardTitle').textContent = CONFIG.cardTitle;
+
+/* =========================================================
+   RENDERER
+   ========================================================= */
+const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+document.getElementById('stage').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x2a1526, 0.017);
+const camera = new THREE.PerspectiveCamera(36, innerWidth/innerHeight, 0.1, 400);
+
+/* ---------------------------------------------------------
+   AASMAN - sooraj characters ke PEECHHE. Yehi "real" ki kunji hai:
+   backlight mein sab kuch silhouette ban jata hai, jaise asli film ka
+   sunset shot. Chehre ki tafseel ki zaroorat hi nahi rehti.
+   --------------------------------------------------------- */
+{
+  const vert = ['varying vec3 vP;','void main(){','vP=position;',
+    'gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);','}'].join('\n');
+  const frag = [
+    'varying vec3 vP;',
+    'uniform vec3 sunDir;',
+    'void main(){',
+    '  vec3 d = normalize(vP);',
+    '  float h = clamp(d.y*0.5+0.5, 0.0, 1.0);',
+    // aasman ki tehain: ufaq par narangi, upar gehra baingani
+    '  vec3 horizon = vec3(1.00, 0.55, 0.30);',
+    '  vec3 mid     = vec3(0.62, 0.24, 0.34);',
+    '  vec3 high    = vec3(0.10, 0.06, 0.18);',
+    '  vec3 col = h < 0.5 ? mix(horizon, mid, h/0.5) : mix(mid, high, (h-0.5)/0.5);',
+    // sooraj ka gola + uske gird ki chamak
+    '  float s = max(dot(d, normalize(sunDir)), 0.0);',
+    '  col += vec3(1.0,0.72,0.42) * pow(s, 220.0) * 3.4;',   // gola
+    '  col += vec3(1.0,0.52,0.30) * pow(s, 9.0) * 0.85;',    // halo
+    '  col += vec3(1.0,0.44,0.26) * pow(s, 2.2) * 0.20;',    // poore aasman par phaili roshni
+    // neeche zameen ki taraf andhera
+    '  col *= smoothstep(-0.30, 0.06, d.y) * 0.85 + 0.15;',
+    '  gl_FragColor = vec4(col, 1.0);',
+    '}'
+  ].join('\n');
+
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(200, 48, 32),
+    new THREE.ShaderMaterial({
+      side:THREE.BackSide, depthWrite:false,
+      uniforms:{ sunDir:{ value:new THREE.Vector3(0.06, 0.085, -1).normalize() } },
+      vertexShader:vert, fragmentShader:frag
+    })
+  );
+  scene.add(sky);
+}
+
+/* ---------------------------------------------------------
+   ROSHNI
+   --------------------------------------------------------- */
+scene.add(new THREE.AmbientLight(0x59304a, 1.1));
+const sun = new THREE.DirectionalLight(0xffb488, 3.2);
+sun.position.set(3, 5.5, -60);      // peechhe se - isi se silhouette banta hai
+scene.add(sun);
+// saamne se bohat halki roshni, warna jism bilkul kaala patthar lagta hai
+const fill = new THREE.DirectionalLight(0xff8f9e, 0.34);
+fill.position.set(-4, 3, 9);
+scene.add(fill);
+
+/* ---------------------------------------------------------
+   ZAMEEN + paani ki jhalak
+   --------------------------------------------------------- */
+{
+  const g = new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI/2);
+  const m = new THREE.MeshStandardMaterial({ color:0x1d1420, roughness:0.55, metalness:0.35 });
+  const ground = new THREE.Mesh(g, m);
+  ground.position.y = -0.002;
+  scene.add(ground);
+
+  // sooraj ki lambi lakeer zameen par - geeli sarak / paani jaisa
+  const shine = new THREE.Mesh(
+    new THREE.PlaneGeometry(7, 260).rotateX(-Math.PI/2),
+    new THREE.MeshBasicMaterial({ color:0xff7a44, transparent:true, opacity:0.30,
+      blending:THREE.AdditiveBlending, depthWrite:false })
+  );
+  shine.position.set(1.5, 0.012, -95);
+  scene.add(shine);
+}
+
+/* ---------------------------------------------------------
+   DARAKHT - door, sirf silhouette. Gehrai paida karte hain.
+   --------------------------------------------------------- */
+{
+  const dark = new THREE.MeshBasicMaterial({ color:0x140d16 });
+  const far  = new THREE.MeshBasicMaterial({ color:0x2a1826 });
+  for (let i=0;i<70;i++){
+    const zPos = -14 - Math.random()*120;
+    const t = new THREE.Group();
+    const isFar = zPos < -55;
+    const M = isFar ? far : dark;
+    const h = 3.2 + Math.random()*4.5;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.10,0.19,h,5), M);
+    trunk.position.y = h/2;
+    const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(1.5 + Math.random()*1.1, 0), M);
+    crown.position.y = h + 0.5;
+    crown.scale.set(1, 0.78, 1);
+    t.add(trunk, crown);
+    const x = (Math.random()-0.5) * 150;
+    if (Math.abs(x) < 7 && zPos > -30) continue;      // scene ke raaste se hato
+    t.position.set(x, 0, zPos);
+    scene.add(t);
+  }
+}
+
+/* ---------------------------------------------------------
+   CHARACTERS - rim light shader
+   Jism qareeb qareeb kaala, kinaron par sooraj ki narangi lakeer.
+   Yehi cheez inhein "photo jaisa" banati hai.
+   --------------------------------------------------------- */
+function rimMaterial(base, rim){
+  return new THREE.ShaderMaterial({
+    uniforms:{ base:{value:new THREE.Color(base)}, rim:{value:new THREE.Color(rim)} },
+    vertexShader:[
+      'varying vec3 vN; varying vec3 vV;',
+      'void main(){',
+      '  vec4 mv = modelViewMatrix * vec4(position,1.0);',
+      '  vN = normalize(normalMatrix * normal);',
+      '  vV = normalize(-mv.xyz);',
+      '  gl_Position = projectionMatrix * mv;',
+      '}'
+    ].join('\n'),
+    fragmentShader:[
+      'varying vec3 vN; varying vec3 vV;',
+      'uniform vec3 base; uniform vec3 rim;',
+      'void main(){',
+      '  float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));',
+      '  float edge = pow(clamp(f,0.0,1.0), 2.6);',
+      '  vec3 col = mix(base, rim, edge * 1.15);',
+      '  gl_FragColor = vec4(col, 1.0);',
+      '}'
+    ].join('\n')
+  });
+}
+
+function silhouette(ch, rimColor){
+  const m = rimMaterial(0x0e0810, rimColor);
+  ch.root.traverse(o => { if (o.isMesh) o.material = m; });
+  return m;
+}
+
+const boyCh  = makeCharacter({ skin:0x000000, hair:0x000000, top:0x000000, bottom:0x000000 }, false);
+const girlCh = makeCharacter({ skin:0x000000, hair:0x000000, top:0x000000, bottom:0x000000 }, true);
+silhouette(boyCh,  0xff9a5c);
+silhouette(girlCh, 0xffa878);
+
+const boy  = new THREE.Group(); boy.add(boyCh.root);
+const girl = new THREE.Group(); girl.add(girlCh.root);
+scene.add(boy, girl);
+
+boy.position.set(-14, 0, 0);
+girl.position.set(2.5, 0, 0.5);
+girl.rotation.y = -Math.PI/2;
+
+// larke ke hath mein phool
+const flower = (() => {
+  const g = new THREE.Group();
+  const stemM = rimMaterial(0x0e0810, 0xff8a4c);
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.009,0.009,0.28,5), stemM);
+  stem.position.y = -0.14; g.add(stem);
+  const petalM = rimMaterial(0x2a0d14, 0xff7a92);
+  for (let i=0;i<6;i++){
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.036,7,5), petalM);
+    const a = (i/6)*Math.PI*2;
+    p.position.set(Math.cos(a)*0.048, 0.02, Math.sin(a)*0.048);
+    p.scale.set(1,0.5,1);
+    g.add(p);
+  }
+  g.rotation.x = -0.55; g.position.y = -0.05;
+  g.scale.setScalar(0.9);
+  return g;
+})();
+boyCh.armL.hand.add(flower);
+
+// paon ke neeche narm saya - warna banda zameen par tairta lagta hai
+function shadowBlob(){
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const rg = g.createRadialGradient(64,64,0,64,64,64);
+  rg.addColorStop(0,'rgba(0,0,0,.62)'); rg.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle = rg; g.fillRect(0,0,128,128);
+  const t = new THREE.CanvasTexture(c);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.5,1.0).rotateX(-Math.PI/2),
+    new THREE.MeshBasicMaterial({ map:t, transparent:true, depthWrite:false }));
+  m.position.y = 0.014;
+  return m;
+}
+const boyShadow = shadowBlob(), girlShadow = shadowBlob();
+boy.add(boyShadow); girl.add(girlShadow);
+
+/* ---------------------------------------------------------
+   HAWA MEIN ZARRAY
+   --------------------------------------------------------- */
+const dust = (() => {
+  const N = 700, pos = new Float32Array(N*3), seed = new Float32Array(N);
+  for (let i=0;i<N;i++){
+    pos[i*3]   = (Math.random()-0.5)*54;
+    pos[i*3+1] =  Math.random()*8.5;
+    pos[i*3+2] = 6 - Math.random()*46;
+    seed[i] = Math.random()*Math.PI*2;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos,3));
+  const p = new THREE.Points(g, new THREE.PointsMaterial({
+    color:0xffb27a, size:0.055, transparent:true, opacity:0.62,
+    blending:THREE.AdditiveBlending, depthWrite:false }));
+  scene.add(p);
+  return { p, pos, seed, N };
+})();
+
+/* =========================================================
+   GAME
+   ========================================================= */
+const lineEl = document.getElementById('line');
+const choicesEl = document.getElementById('choices');
+const ctlEl = document.getElementById('ctl');
+const finEl = document.getElementById('fin');
+
+const G = {
+  started:false,
+  step:-1,
+  state:'approach',       // approach -> talk -> kneel -> finale
+  girlX:2.5,
+  girlFacing:-1,
+  boyX:-14,
+  boyWalk:0,
+  kneel:0,
+  waiting:false,
+  finale:0,
+};
+
+// ---- controls: keyboard + touch ----
+const keys = {};
+addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (e.key === ' ' || e.key === 'Enter'){ e.preventDefault(); advance(); }
+});
+addEventListener('keyup', e => keys[e.key] = false);
+
+let touchDir = 0;
+function touchAt(x){
+  if (x < innerWidth * 0.32) touchDir = -1;
+  else if (x > innerWidth * 0.68) touchDir = 1;
+  else { touchDir = 0; advance(); }
+}
+addEventListener('pointerdown', e => { if (G.started) touchAt(e.clientX); });
+addEventListener('pointerup',   () => touchDir = 0);
+addEventListener('pointercancel',() => touchDir = 0);
+
+// ---- dialogue ----
+function showLine(who, text){
+  const label = who === 'boy' ? CONFIG.hisName : CONFIG.herName;
+  const cls = who === 'boy' ? '' : ' accent';
+  lineEl.innerHTML = '<span class="who' + cls + '">' + label + '</span>' + text;
+  lineEl.classList.add('on');
+}
+function hideLine(){ lineEl.classList.remove('on'); }
+
+function showChoices(list){
+  choicesEl.innerHTML = '';
+  list.forEach(txt => {
+    const b = document.createElement('button');
+    b.className = 'choice';
+    b.textContent = txt;
+    b.onclick = () => {
+      choicesEl.classList.remove('on');
+      choicesEl.innerHTML = '';
+      showLine('her', txt);
+      G.waiting = false;
+      setTimeout(() => { hideLine(); setTimeout(next, 320); }, 1900);
+    };
+    choicesEl.appendChild(b);
+  });
+  choicesEl.classList.add('on');
+}
+
+function advance(){
+  // sirf tab jab boy bol chuka ho aur hum jawab ka intezaar na kar rahe hon
+  if (G.state === 'talk' && !G.waiting) next();
+}
+
+function next(){
+  G.step++;
+  const s = CONFIG.script[G.step];
+  if (!s) return;
+
+  if (s.who === 'boy'){
+    showLine('boy', s.text);
+    G.waiting = false;
+    // khud aage barh jata hai, lekin tap/space se pehle bhi
+    clearTimeout(G._t);
+    G._t = setTimeout(() => { hideLine(); setTimeout(next, 300); }, 2600);
+  }
+  else if (s.who === 'her'){
+    hideLine();
+    G.waiting = true;
+    setTimeout(() => showChoices(s.choices), 300);
+  }
+  else if (s.who === 'kneel'){
+    hideLine();
+    G.state = 'kneel';
+    setTimeout(() => { G.state = 'talk'; next(); }, 2600);
+  }
+  else if (s.who === 'finale'){
+    hideLine();
+    G.state = 'finale';
+    finEl.classList.add('on');
+  }
+}
+
+document.getElementById('start').onclick = () => {
+  document.getElementById('card').classList.add('gone');
+  G.started = true;
+  setTimeout(() => ctlEl.classList.add('gone'), 6000);
+};
+
+/* =========================================================
+   LOOP
+   ========================================================= */
+const clock = new THREE.Clock();
+const camPos = new THREE.Vector3(0, 1.7, 9);
+const camAim = new THREE.Vector3(0, 1.1, 0);
+const _p = new THREE.Vector3(), _a = new THREE.Vector3();
+
+function frame(){
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const time = clock.elapsedTime;
+
+  /* ---- LARKI: uske control mein ---- */
+  let move = 0;
+  if (G.started && G.state !== 'finale'){
+    if (keys['ArrowLeft'] || keys['a'] || keys['A']) move -= 1;
+    if (keys['ArrowRight']|| keys['d'] || keys['D']) move += 1;
+    move += touchDir;
+    move = THREE.MathUtils.clamp(move, -1, 1);
+  }
+  const girlSpeed = 2.4;
+  G.girlX = THREE.MathUtils.clamp(G.girlX + move * girlSpeed * dt, -9, 11);
+  if (move !== 0) G.girlFacing = move;
+
+  girl.position.x = G.girlX;
+  // chalte waqt us taraf mun, warna uski taraf
+  const wantFace = move !== 0 ? G.girlFacing * (Math.PI/2)
+                              : (boy.position.x < G.girlX ? -Math.PI/2 : Math.PI/2);
+  girl.rotation.y += (wantFace - girl.rotation.y) * Math.min(1, dt*5);
+
+  const girlWalkAmt = Math.abs(move);
+  if (G.state === 'talk' || G.state === 'kneel' || G.state === 'finale'){
+    // baat ke doran hath chehre ki taraf (jab wo chal nahi rahi)
+    if (girlWalkAmt < 0.05){
+      poseSurprise(girlCh, THREE.MathUtils.clamp((G.step - 6) / 4, 0, 1), Math.sin(time*1.3));
+    } else {
+      pose(girlCh, { walkPhase:G.girlX*2.5, walk:girlWalkAmt, kneel:0, breathe:Math.sin(time*1.4) });
+    }
+  } else {
+    pose(girlCh, { walkPhase:G.girlX*2.5, walk:girlWalkAmt, kneel:0, breathe:Math.sin(time*1.4) });
+  }
+
+  /* ---- LARKA: khud chalta hai, uski taraf ---- */
+  if (G.started){
+    if (G.state === 'approach'){
+      const stopAt = G.girlX - 1.5;                  // us se thora peechhe ruk jata hai
+      const dx = stopAt - G.boyX;
+      const step = Math.sign(dx) * Math.min(Math.abs(dx), 2.0 * dt);
+      G.boyX += step;
+      G.boyWalk += (Math.min(Math.abs(dx), 1) - G.boyWalk) * Math.min(1, dt*3);
+      if (Math.abs(dx) < 0.25 && !G.waiting && G.step === -1){
+        G.state = 'talk';
+        setTimeout(next, 700);
+      }
+    } else if (G.state === 'talk'){
+      // baat ke doran halka sa qareeb rehta hai
+      const want = G.girlX - 1.45;
+      G.boyX += (want - G.boyX) * Math.min(1, dt*1.4);
+      G.boyWalk += (0 - G.boyWalk) * Math.min(1, dt*3);
+    } else {
+      G.boyWalk += (0 - G.boyWalk) * Math.min(1, dt*3);
+    }
+  }
+  boy.position.x = G.boyX;
+  boy.rotation.y = Math.PI/2;
+
+  const kneelTarget = (G.state === 'kneel' || G.state === 'finale') ? 1 : 0;
+  G.kneel += (kneelTarget - G.kneel) * Math.min(1, dt * 1.5);
+
+  pose(boyCh, {
+    walkPhase: G.boyX * 2.5,
+    walk: G.boyWalk * (1 - G.kneel),
+    kneel: G.kneel,
+    look: G.kneel * 0.5,
+    breathe: Math.sin(time * 1.55),
+  });
+  flower.scale.setScalar(0.9 + G.kneel * 0.4);
+
+  /* ---- CAMERA: dono ke beech, narmi se ---- */
+  const mid = (boy.position.x + girl.position.x) / 2;
+  const gap = Math.abs(boy.position.x - girl.position.x);
+  const back = THREE.MathUtils.clamp(6.2 + gap * 0.42, 6.2, 12);
+  _p.set(mid + 0.9, 1.75 - G.kneel * 0.42, back);
+  _a.set(mid, 1.15 - G.kneel * 0.34, 0);
+  camPos.lerp(_p, Math.min(1, dt * 1.5));
+  camAim.lerp(_a, Math.min(1, dt * 1.9));
+  // hath se pakre hue camera ki halki si larzish
+  camera.position.copy(camPos);
+  camera.position.x += Math.sin(time*0.55)*0.035;
+  camera.position.y += Math.sin(time*0.83+1)*0.022;
+  camera.lookAt(camAim);
+  camera.rotation.z = Math.sin(time*0.4)*0.005;
+
+  /* ---- zarray ---- */
+  const arr = dust.p.geometry.attributes.position.array;
+  for (let i=0;i<dust.N;i++){
+    arr[i*3+1] += 0.0022;
+    if (arr[i*3+1] > 8.5) arr[i*3+1] = 0;
+    arr[i*3] = dust.pos[i*3] + Math.sin(time*0.45 + dust.seed[i]) * 0.7;
+  }
+  dust.p.geometry.attributes.position.needsUpdate = true;
+
+  /* ---- finale mein roshni khilti hai ---- */
+  if (G.state === 'finale') G.finale = Math.min(1, G.finale + dt * 0.22);
+  renderer.toneMappingExposure = 1.05 + G.finale * 0.5;
+
+  renderer.render(scene, camera);
+}
+frame();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Happy Birthday</title>
+<style>
+  :root{
+    --ink:#fff5ec;
+    --accent:#ffb3c7;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{background:#0d0a14;color:var(--ink);overflow-x:hidden}
+  body{
+    font-family:"Georgia","Times New Roman",serif;
+    /* yeh height scroll ki lambai hai - barhao to scene slow ho jayega */
+    height:900vh;
+  }
+  #stage{position:fixed;inset:0;z-index:1}
+  #stage canvas{display:block}
+
+  /* ---- text beats ---- */
+  #beats{position:fixed;inset:0;z-index:2;pointer-events:none}
+  .beat{
+    position:absolute;left:50%;top:50%;
+    transform:translate(-50%,-50%) translateY(24px);
+    width:min(90vw,780px);text-align:center;
+    opacity:0;transition:opacity .35s ease, transform .35s ease;
+    text-shadow:0 2px 30px rgba(0,0,0,.65);
+  }
+  .beat.on{opacity:1;transform:translate(-50%,-50%) translateY(0)}
+  .beat .big{font-size:clamp(30px,6.5vw,72px);line-height:1.15;letter-spacing:.01em}
+  .beat .small{font-size:clamp(15px,2.4vw,22px);opacity:.85;margin-top:18px;line-height:1.65;font-style:italic}
+  .beat .name{color:var(--accent)}
+
+  /* ---- scroll hint ---- */
+  #hint{
+    position:fixed;left:50%;bottom:34px;transform:translateX(-50%);
+    z-index:3;font-size:13px;letter-spacing:.22em;text-transform:uppercase;
+    opacity:.75;transition:opacity .4s ease;pointer-events:none
+  }
+  #hint.gone{opacity:0}
+  #hint .arrow{display:block;margin:10px auto 0;width:1px;height:34px;
+    background:linear-gradient(var(--ink),transparent);animation:drop 1.8s infinite}
+  @keyframes drop{0%{transform:scaleY(.2);opacity:0}40%{opacity:1}100%{transform:scaleY(1);opacity:0}}
+
+  /* ---- loader ---- */
+  #load{position:fixed;inset:0;z-index:9;background:#0d0a14;display:grid;place-items:center;
+    transition:opacity .8s ease}
+  #load.gone{opacity:0;pointer-events:none}
+  #load p{font-size:14px;letter-spacing:.3em;text-transform:uppercase;opacity:.6}
+</style>
+</head>
+<body>
+
+<div id="load"><p>loading</p></div>
+<div id="stage"></div>
+<div id="beats"></div>
+<div id="hint">scroll<span class="arrow"></span></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { makeCharacter, pose, poseSurprise } from './characters.js';
+
+/* =========================================================
+   CONFIG - sirf yeh block edit karna hai, baaki code ko haath na lagao
+   ========================================================= */
+const CONFIG = {
+  herName : 'Ayesha',           // <- uska naam
+  hisName : 'Junaid',           // <- tumhara naam
+  accent  : '#ffb3c7',          // <- tumhara rang
+
+  // Har beat: at = scroll ka kaunsa hissa (0 se 1), big = bari line, small = choti line
+  beats: [
+    { at:[0.00,0.10], big:'Aaj ek din hai',        small:'jo mere liye baaki sab dinon se alag hai.' },
+    { at:[0.13,0.26], big:'Tum wahan ho,',         small:'main yahan. Beech mein sirf faasla hai - aur kuch nahi.' },
+    { at:[0.30,0.44], big:'Lekin main aaya hoon.', small:'Jaise har roz aata hoon. Bas aaj tum dekh sakti ho.' },
+    { at:[0.50,0.63], big:'Ek baat kehni hai.',    small:'' },
+    { at:[0.66,0.82], big:'Happy Birthday',        small:'- yahan apni asli baat likho -', name:true },
+    { at:[0.86,1.00], big:'Aur agla janamdin',     small:'main tumhare saamne bethkar kahunga. Wada.' },
+  ],
+};
+document.documentElement.style.setProperty('--accent', CONFIG.accent);
+
+/* =========================================================
+   BEATS - DOM
+   ========================================================= */
+const beatsEl = document.getElementById('beats');
+const beatNodes = CONFIG.beats.map(b => {
+  const d = document.createElement('div');
+  d.className = 'beat';
+  const big = b.name ? '<span class="name">' + b.big + '</span>' : b.big;
+  d.innerHTML = '<div class="big">' + big + '</div>' +
+                (b.small ? '<div class="small">' + b.small + '</div>' : '');
+  beatsEl.appendChild(d);
+  return d;
+});
+
+/* =========================================================
+   SCENE
+   ========================================================= */
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x2a1a2e, 0.021);
+
+const camera = new THREE.PerspectiveCamera(42, innerWidth/innerHeight, 0.1, 400);
+
+// ---- sunset sky (bara sphere, andar se dekha hua gradient) ----
+{
+  const skyVert = [
+    'varying float h;',
+    'void main(){',
+    '  h = normalize(position).y;',
+    '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0);',
+    '}'
+  ].join('\n');
+  const skyFrag = [
+    'varying float h;',
+    'uniform vec3 top; uniform vec3 mid; uniform vec3 bot;',
+    'void main(){',
+    '  float t = clamp(h*0.5+0.5, 0.0, 1.0);',
+    '  vec3 c = t < 0.5 ? mix(bot, mid, t*2.0) : mix(mid, top, (t-0.5)*2.0);',
+    '  gl_FragColor = vec4(c,1.0);',
+    '}'
+  ].join('\n');
+
+  const g = new THREE.SphereGeometry(180, 32, 20);
+  const m = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    uniforms:{
+      top:{ value:new THREE.Color(0x1b1030) },
+      mid:{ value:new THREE.Color(0xc45f7a) },
+      bot:{ value:new THREE.Color(0xffb27a) }
+    },
+    vertexShader: skyVert,
+    fragmentShader: skyFrag
+  });
+  scene.add(new THREE.Mesh(g,m));
+}
+
+// ---- lights ----
+scene.add(new THREE.HemisphereLight(0xffd6b0, 0x2a1a2e, 0.85));
+const sun = new THREE.DirectionalLight(0xffb27a, 2.4);
+sun.position.set(-14, 9, -18);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 60;
+sun.shadow.camera.left = -22; sun.shadow.camera.right = 22;
+sun.shadow.camera.top = 22;  sun.shadow.camera.bottom = -22;
+scene.add(sun);
+// dono ke chehron par halki roshni, warna backlight mein kaale nazar aate hain
+const fill = new THREE.PointLight(0xffc9d4, 12, 22, 2);
+fill.position.set(3, 3, 5);
+scene.add(fill);
+
+// ---- ground ----
+{
+  const g = new THREE.CircleGeometry(120, 64).rotateX(-Math.PI/2);
+  const m = new THREE.MeshStandardMaterial({ color:0x3f4a35, roughness:1, metalness:0 });
+  const ground = new THREE.Mesh(g,m);
+  ground.receiveShadow = true;
+  scene.add(ground);
+}
+
+// ---- low-poly trees (scene ko khali lagne se bachate hain) ----
+{
+  const trunkG = new THREE.CylinderGeometry(0.16,0.24,2.2,6);
+  const leafG  = new THREE.IcosahedronGeometry(1.5, 0);
+  const trunkM = new THREE.MeshStandardMaterial({color:0x3a2a22, roughness:1});
+  const leafM  = new THREE.MeshStandardMaterial({color:0x2f4030, roughness:1, flatShading:true});
+  for (let i=0;i<46;i++){
+    const a = Math.random()*Math.PI*2;
+    const r = 16 + Math.random()*70;
+    const x = Math.cos(a)*r, z = Math.sin(a)*r;
+    if (Math.abs(x) < 9 && Math.abs(z) < 12) continue;   // scene ke beech se door
+    const t = new THREE.Group();
+    const tr = new THREE.Mesh(trunkG, trunkM); tr.position.y = 1.1; tr.castShadow = true;
+    const lf = new THREE.Mesh(leafG, leafM);
+    lf.position.y = 2.9; lf.scale.setScalar(0.8 + Math.random()*0.7); lf.castShadow = true;
+    t.add(tr, lf);
+    t.position.set(x, 0, z);
+    t.scale.setScalar(0.85 + Math.random()*0.9);
+    scene.add(t);
+  }
+}
+
+// ---- floating petals (zinda-pan) ----
+const petals = (() => {
+  const N = 320, pos = new Float32Array(N*3), seed = new Float32Array(N);
+  for (let i=0;i<N;i++){
+    pos[i*3]   = (Math.random()-0.5)*44;
+    pos[i*3+1] =  Math.random()*16;
+    pos[i*3+2] = (Math.random()-0.5)*44;
+    seed[i] = Math.random()*Math.PI*2;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos,3));
+  const m = new THREE.PointsMaterial({ color:0xffc2d1, size:0.11, transparent:true, opacity:0.75, depthWrite:false });
+  const p = new THREE.Points(g,m); scene.add(p);
+  return { p, pos, seed, N };
+})();
+
+/* =========================================================
+   CHARACTERS - poore ke poore code se bane hue (characters.js)
+   ========================================================= */
+const boyCh = makeCharacter({
+  skin:0xc98d63, hair:0x1e1712, top:0x37506e, bottom:0x232a36, shoe:0x181512
+}, false);
+const girlCh = makeCharacter({
+  skin:0xdda57e, hair:0x241a16, top:0xc4566f, bottom:0x8e3d52, shoe:0x2a2020
+}, true);
+
+const boy  = new THREE.Group(); boy.add(boyCh.root);
+const girl = new THREE.Group(); girl.add(girlCh.root);
+scene.add(boy, girl);
+
+girl.position.set(1.7, 0, 0);
+girl.rotation.y = -Math.PI/2.2;
+boy.position.set(-9, 0, 1.2);
+boy.rotation.y = Math.PI/2;
+
+// larke ke hath mein phool
+const flower = (() => {
+  const g = new THREE.Group();
+  const stem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.008,0.008,0.26,5),
+    new THREE.MeshStandardMaterial({color:0x3f5f34, roughness:1})
+  );
+  stem.position.y = -0.13;
+  g.add(stem);
+  const petalM = new THREE.MeshStandardMaterial({color:0xff6f8d, roughness:.75, flatShading:true});
+  for (let i=0;i<5;i++){
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 4), petalM);
+    const a = (i/5)*Math.PI*2;
+    p.position.set(Math.cos(a)*0.045, 0.02, Math.sin(a)*0.045);
+    p.scale.set(1,0.55,1);
+    g.add(p);
+  }
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(0.022,6,5),
+    new THREE.MeshStandardMaterial({color:0xffd166, roughness:.8})
+  );
+  core.position.y = 0.03;
+  g.add(core);
+  g.rotation.x = -0.5;
+  g.position.y = -0.05;
+  return g;
+})();
+boyCh.armL.hand.add(flower);
+
+/* =========================================================
+   CAMERA PATH - scroll isi ke upar chalta hai
+   ========================================================= */
+const camPath = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(-16,  7.5, 14),    // door se, ooncha
+  new THREE.Vector3( -9,  4.0, 10),    // neeche aata hua
+  new THREE.Vector3( -3,  2.4,  7),    // larke ke peechhe
+  new THREE.Vector3(  1,  1.9,  5.4),  // dono ke qareeb
+  new THREE.Vector3(  3,  1.15, 3.6),  // ghutno ki bulandi par
+  new THREE.Vector3(  3.4,1.4,  3.0),  // chehron par
+  new THREE.Vector3(  2,  3.2,  6.5),  // aakhir mein peechhe hatta hua
+]);
+const lookPath = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(-6,  1.2, 1.2),
+  new THREE.Vector3(-3,  1.2, 1.2),
+  new THREE.Vector3( 0,  1.2, 0.8),
+  new THREE.Vector3( 1.5,1.1, 0.4),
+  new THREE.Vector3( 1.7,0.9, 0.2),
+  new THREE.Vector3( 1.7,1.1, 0.2),
+  new THREE.Vector3( 0.6,1.0, 0.4),
+]);
+
+const smooth = t => t*t*(3-2*t);
+const range  = (t,a,b) => THREE.MathUtils.clamp((t-a)/(b-a), 0, 1);
+
+let scroll = 0, target = 0;
+function readScroll(){
+  const max = document.body.scrollHeight - innerHeight;
+  target = max > 0 ? THREE.MathUtils.clamp(scrollY/max, 0, 1) : 0;
+}
+addEventListener('scroll', readScroll, { passive:true });
+readScroll();
+
+const hint = document.getElementById('hint');
+const _look = new THREE.Vector3();
+const clock = new THREE.Clock();
+
+function render(){
+  requestAnimationFrame(render);
+  const dt = clock.getDelta();
+
+  // scroll ko smooth karo - warna har frame jhatka lagta hai
+  scroll += (target - scroll) * Math.min(1, dt * 6.5);
+  const t = scroll;
+
+  // --- camera ---
+  camera.position.copy(camPath.getPointAt(smooth(t)));
+  camera.lookAt(_look.copy(lookPath.getPointAt(smooth(t))));
+
+  // --- larka chalta hua aata hai (t: .10 -> .52) ---
+  const walkT = range(t, 0.10, 0.52);
+  const walk  = smooth(walkT);
+  boy.position.x = THREE.MathUtils.lerp(-9, 0.62, walk);
+  boy.position.z = THREE.MathUtils.lerp(1.2, 0.38, walk);
+
+  // Qadam faasle se bandhe hain, waqt se nahi - warna scroll rokne par
+  // banda khara khara hawa mein chalta rehta hai.
+  const stride = 2.35;
+  const walkPhase = boy.position.x * stride;
+
+  // --- ghutno par baithta hai (t: .55 -> .66) ---
+  const kneel = smooth(range(t, 0.55, 0.66));
+
+  // chalne ki shiddat: shuru aur aakhir mein narm, ghutna tekte waqt khatam
+  const walkAmt = smooth(range(walkT, 0, 0.12)) * (1 - smooth(range(walkT, 0.88, 1))) * (1 - kneel);
+
+  boy.rotation.y = Math.PI/2 - kneel * 0.22;
+  pose(boyCh, {
+    walkPhase, walk: walkAmt, kneel,
+    look: kneel * 0.55,                 // ghutno par aa kar uski taraf dekhta hai
+    breathe: Math.sin(clock.elapsedTime * 1.6),
+  });
+
+  // --- larki mur ke dekhti hai, phir hath chehre par ---
+  girl.rotation.y = -Math.PI/2.2 + smooth(range(t, 0.40, 0.58)) * 0.62;
+  poseSurprise(girlCh, smooth(range(t, 0.54, 0.70)), Math.sin(clock.elapsedTime * 1.3 + 1));
+
+  // --- aakhir mein phool uske hath ki taraf ---
+  flower.scale.setScalar(0.85 + smooth(range(t, 0.60, 0.80)) * 0.35);
+
+  // --- petals ---
+  const time = clock.elapsedTime;
+  const arr = petals.p.geometry.attributes.position.array;
+  for (let i=0;i<petals.N;i++){
+    arr[i*3+1] -= 0.006 + (i % 5) * 0.0012;
+    if (arr[i*3+1] < 0) arr[i*3+1] = 16;
+    arr[i*3] = petals.pos[i*3] + Math.sin(time*0.6 + petals.seed[i]) * 0.8;
+  }
+  petals.p.geometry.attributes.position.needsUpdate = true;
+
+  // --- beats ---
+  CONFIG.beats.forEach((b,i) => {
+    const on = t >= b.at[0] && t <= b.at[1];
+    beatNodes[i].classList.toggle('on', on);
+  });
+  hint.classList.toggle('gone', t > 0.03);
+
+  // --- aakhir mein exposure thora barha do, scene "khil" jata hai ---
+  renderer.toneMappingExposure = 1.15 + smooth(range(t, 0.66, 1.0)) * 0.45;
+
+  renderer.render(scene, camera);
+}
+render();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  readScroll();
+});
+
+setTimeout(() => document.getElementById('load').classList.add('gone'), 500);
+</script>
+</body>
+</html>

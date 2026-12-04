@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Happy Birthday</title>
+<style>
+  :root{
+    --ink:#fdf3ea;
+    --accent:#ff9db4;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{background:#08060b}
+  body{
+    background:#08060b;color:var(--ink);overflow-x:hidden;
+    font-family:"Georgia","Times New Roman",serif;
+    height:1000vh;                 /* scroll ki lambai */
+  }
+  #stage{position:fixed;inset:0;z-index:1}
+  #stage canvas{display:block}
+
+  /* ---------- film treatment ----------
+     Yehi wo cheez hai jo scene ko "movie" banati hai, characters nahi. */
+  #film{position:fixed;inset:0;z-index:2;pointer-events:none}
+  /* vignette - kinaron par andhera, aankh beech mein jati hai */
+  #vig{position:absolute;inset:0;
+    background:radial-gradient(ellipse at 50% 48%, transparent 38%, rgba(0,0,0,.35) 74%, rgba(0,0,0,.72) 100%)}
+  /* grain - film ka daana. is ke baghair sab kuch "digital" lagta hai */
+  #grain{position:absolute;inset:-120px;opacity:.16;mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3'/></filter><rect width='160' height='160' filter='url(%23n)' opacity='.55'/></svg>");
+    animation:grain .6s steps(3) infinite}
+  @keyframes grain{
+    0%{transform:translate(0,0)}33%{transform:translate(-14px,9px)}66%{transform:translate(11px,-12px)}100%{transform:translate(0,0)}}
+  /* letterbox - upar neeche kaali pattiyan, cinema wali */
+  .bar{position:absolute;left:0;right:0;height:7.5vh;background:#000;z-index:3}
+  #barT{top:0} #barB{bottom:0}
+  /* warm halation - sunset ki roshni screen par phailti hui */
+  #glow{position:absolute;inset:0;mix-blend-mode:screen;opacity:.5;
+    background:radial-gradient(circle at 68% 34%, rgba(255,150,90,.42), transparent 52%)}
+
+  /* ---------- text beats ---------- */
+  #beats{position:fixed;inset:0;z-index:4;pointer-events:none;display:grid;place-items:center}
+  .beat{
+    position:absolute;width:min(88vw,760px);text-align:center;
+    opacity:0;transform:translateY(28px) scale(.985);
+    transition:opacity .6s cubic-bezier(.2,.7,.2,1), transform .9s cubic-bezier(.2,.7,.2,1);
+    text-shadow:0 2px 40px rgba(0,0,0,.8), 0 0 90px rgba(0,0,0,.5);
+  }
+  .beat.on{opacity:1;transform:translateY(0) scale(1)}
+  .beat .big{font-size:clamp(28px,5.6vw,64px);line-height:1.2;font-weight:400;letter-spacing:.005em}
+  .beat .small{font-size:clamp(14px,2.1vw,20px);opacity:.82;margin-top:20px;line-height:1.75;font-style:italic}
+  .beat .name{color:var(--accent)}
+  .beat.hero .big{font-size:clamp(38px,9vw,110px);letter-spacing:-.015em}
+
+  /* ---------- ui ---------- */
+  #hint{position:fixed;left:50%;bottom:11vh;transform:translateX(-50%);z-index:5;
+    font-size:11px;letter-spacing:.34em;text-transform:uppercase;opacity:.6;
+    transition:opacity .5s ease;pointer-events:none}
+  #hint.gone{opacity:0}
+  #hint i{display:block;margin:12px auto 0;width:1px;height:30px;
+    background:linear-gradient(var(--ink),transparent);animation:drop 2s infinite}
+  @keyframes drop{0%{transform:scaleY(.15);opacity:0}45%{opacity:.9}100%{transform:scaleY(1);opacity:0}}
+
+  #load{position:fixed;inset:0;z-index:20;background:#08060b;display:grid;place-items:center;
+    transition:opacity 1.1s ease}
+  #load.gone{opacity:0;pointer-events:none}
+  #load p{font-size:11px;letter-spacing:.4em;text-transform:uppercase;opacity:.45}
+
+  /* ---------- sound toggle ---------- */
+  #snd{position:fixed;right:20px;top:calc(7.5vh + 16px);z-index:6;
+    background:none;border:1px solid rgba(253,243,234,.28);color:var(--ink);
+    width:38px;height:38px;border-radius:50%;cursor:pointer;font-size:14px;
+    opacity:.55;transition:opacity .3s ease}
+  #snd:hover{opacity:1}
+</style>
+</head>
+<body>
+
+<div id="load"><p>loading</p></div>
+<div id="stage"></div>
+
+<div id="film">
+  <div id="glow"></div>
+  <div id="vig"></div>
+  <div id="grain"></div>
+  <div class="bar" id="barT"></div>
+  <div class="bar" id="barB"></div>
+</div>
+
+<div id="beats"></div>
+<div id="hint">scroll<i></i></div>
+<button id="snd" title="music">♪</button>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* =========================================================
+   CONFIG - sirf yeh block badalna hai
+   ========================================================= */
+const CONFIG = {
+  herName: 'Ayesha',
+  accent : '#ff9db4',
+
+  // Har tasveer scene mein ek "lamha" hai. Camera in ke beech se guzarta hai.
+  // src: photos/ folder ki file. Photo na mile to warm card apne aap ban jata hai.
+  // Video bhi chalti hai - bas .mp4 likho, engine khud pehchan lega.
+  shots: [
+    { src:'photos/1.jpg', caption:'jahan se sab shuru hua' },
+    { src:'photos/2.jpg', caption:'wo din' },
+    { src:'photos/3.jpg', caption:'tumhari hansi' },
+    { src:'photos/4.jpg', caption:'aur ye faasla' },
+    { src:'photos/5.jpg', caption:'jo har roz chhota lagta hai' },
+    { src:'photos/6.jpg', caption:'' },
+  ],
+
+  beats: [
+    { at:[0.00,0.09], big:'Aaj raat baarah baje',  small:'ek saal poora hota hai — aur ek naya shuru.' },
+    { at:[0.14,0.25], big:'Tum wahan ho,',          small:'main yahan. Beech mein sirf faasla hai. Aur kuch nahi.' },
+    { at:[0.32,0.44], big:'Yeh sab yaad hai mujhe.',small:'har ek lamha, apni jagah par rakha hua.' },
+    { at:[0.52,0.63], big:'Ek baat kehni hai.',     small:'' },
+    { at:[0.70,0.86], big:'Happy Birthday',         small:'— yahan apni asli baat likho —', name:true, hero:true },
+    { at:[0.91,1.00], big:'Agla janamdin',          small:'main tumhare saamne bethkar kahunga. Wada.' },
+  ],
+};
+document.documentElement.style.setProperty('--accent', CONFIG.accent);
+
+/* =========================================================
+   BEATS
+   ========================================================= */
+const beatsEl = document.getElementById('beats');
+const beatNodes = CONFIG.beats.map(b => {
+  const d = document.createElement('div');
+  d.className = 'beat' + (b.hero ? ' hero' : '');
+  const big = b.name ? '<span class="name">' + b.big + '</span>' : b.big;
+  d.innerHTML = '<div class="big">' + big + '</div>' +
+                (b.small ? '<div class="small">' + b.small + '</div>' : '');
+  beatsEl.appendChild(d);
+  return d;
+});
+
+/* =========================================================
+   RENDERER / SCENE
+   ========================================================= */
+const renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+document.getElementById('stage').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x120b16, 0.030);
+const camera = new THREE.PerspectiveCamera(38, innerWidth/innerHeight, 0.1, 300);
+
+// ---- background: shaam ki dhundh ----
+{
+  const vert = ['varying float h;','void main(){','h=normalize(position).y;',
+    'gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);','}'].join('\n');
+  const frag = ['varying float h;','uniform vec3 a;uniform vec3 b;uniform vec3 c;',
+    'void main(){','float t=clamp(h*0.5+0.5,0.0,1.0);',
+    'vec3 col = t<0.55 ? mix(a,b,t/0.55) : mix(b,c,(t-0.55)/0.45);',
+    'gl_FragColor=vec4(col,1.0);','}'].join('\n');
+  const m = new THREE.ShaderMaterial({ side:THREE.BackSide,
+    uniforms:{ a:{value:new THREE.Color(0x120b16)}, b:{value:new THREE.Color(0x6d3346)}, c:{value:new THREE.Color(0x1a1024)} },
+    vertexShader:vert, fragmentShader:frag });
+  scene.add(new THREE.Mesh(new THREE.SphereGeometry(140,32,20), m));
+}
+
+scene.add(new THREE.AmbientLight(0xffd9c0, 1.5));
+const key = new THREE.PointLight(0xffb488, 60, 40, 2);
+key.position.set(4, 5, 6);
+scene.add(key);
+
+/* =========================================================
+   SHOTS - har tasveer ek plane, alag gehrai par.
+   Camera in ke beech se guzarta hai. Yehi "3D" ka ehsaas deta hai.
+   ========================================================= */
+const loader = new THREE.TextureLoader();
+
+// Photo aane se pehle (ya na milne par) ek garm card - screen kabhi khali nahi rehti
+function fallbackTexture(i){
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 640;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0,0,512,640);
+  const hues = [[92,48,64],[74,44,70],[104,56,58],[68,40,74],[110,60,66],[80,46,68]];
+  const [r,gg,b] = hues[i % hues.length];
+  grd.addColorStop(0, `rgb(${r+42},${gg+26},${b+18})`);
+  grd.addColorStop(1, `rgb(${r},${gg},${b})`);
+  g.fillStyle = grd; g.fillRect(0,0,512,640);
+  g.fillStyle = 'rgba(255,232,214,.34)';
+  g.font = '22px Georgia';
+  g.textAlign = 'center';
+  g.fillText('photo ' + (i+1), 256, 320);
+  g.font = '13px Georgia';
+  g.fillText('photos/' + (i+1) + '.jpg', 256, 350);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const SPACING = 7.2;                  // do tasveeron ke beech ka faasla
+const shots = CONFIG.shots.map((s, i) => {
+  const grp = new THREE.Group();
+
+  const geo = new THREE.PlaneGeometry(1, 1, 1, 1);
+  const mtl = new THREE.MeshBasicMaterial({ transparent:true, opacity:0, toneMapped:true });
+  const mesh = new THREE.Mesh(geo, mtl);
+  grp.add(mesh);
+
+  // narm safed border - polaroid wala ehsaas, aur photo ko andhere se alag karta hai
+  const frameM = new THREE.MeshBasicMaterial({ color:0xfdf3ea, transparent:true, opacity:0 });
+  const frame = new THREE.Mesh(new THREE.PlaneGeometry(1,1), frameM);
+  frame.position.z = -0.012;
+  grp.add(frame);
+
+  // peechhe halki roshni - tasveer "chamakti" hai, chipki hui nahi lagti
+  const haloM = new THREE.MeshBasicMaterial({ color:0xff9a6a, transparent:true, opacity:0,
+    blending:THREE.AdditiveBlending, depthWrite:false });
+  const halo = new THREE.Mesh(new THREE.PlaneGeometry(1,1), haloM);
+  halo.position.z = -0.06;
+  grp.add(halo);
+
+  // bari bari daaein baaein, taake camera beech se guzre
+  const side = i % 2 === 0 ? 1 : -1;
+  grp.position.set(side * (1.55 + (i % 3) * 0.22), (i % 2 ? 0.30 : -0.16), -i * SPACING);
+  grp.rotation.y = -side * 0.30;
+  grp.rotation.z = side * 0.022;
+
+  const shot = { grp, mesh, frame, halo, z:-i * SPACING, video:null, caption:s.caption };
+
+  // ---- asli media lagao ----
+  const isVideo = /\.(mp4|webm|mov)$/i.test(s.src);
+  if (isVideo){
+    const v = document.createElement('video');
+    v.src = s.src; v.loop = true; v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.addEventListener('loadeddata', () => {
+      const t = new THREE.VideoTexture(v);
+      t.colorSpace = THREE.SRGBColorSpace;
+      applyTexture(shot, t, v.videoWidth / v.videoHeight);
+      v.play().catch(()=>{});
+    });
+    v.addEventListener('error', () => applyTexture(shot, fallbackTexture(i), 0.8));
+    shot.video = v;
+  } else {
+    loader.load(s.src,
+      t => { t.colorSpace = THREE.SRGBColorSpace; applyTexture(shot, t, t.image.width / t.image.height); },
+      undefined,
+      () => applyTexture(shot, fallbackTexture(i), 0.8)      // file nahi mili - card dikha do
+    );
+  }
+
+  scene.add(grp);
+  return shot;
+});
+
+// Tasveer ki apni shakl (portrait/landscape) ke hisab se naapo - warna sab khinch jati hain
+function applyTexture(shot, tex, aspect){
+  const H = 3.0;
+  const W = H * (aspect || 0.8);
+  shot.mesh.material.map = tex;
+  shot.mesh.material.needsUpdate = true;
+  shot.mesh.scale.set(W, H, 1);
+  shot.frame.scale.set(W + 0.16, H + 0.16, 1);
+  shot.halo.scale.set(W * 1.9, H * 1.7, 1);
+  shot.ready = true;
+}
+
+/* =========================================================
+   ZARRAY - hawa mein tairti roshni (bokeh)
+   ========================================================= */
+const dust = (() => {
+  const N = 900;
+  const pos = new Float32Array(N*3), seed = new Float32Array(N), sz = new Float32Array(N);
+  const depth = shots.length * SPACING;
+  for (let i=0;i<N;i++){
+    pos[i*3]   = (Math.random()-0.5) * 26;
+    pos[i*3+1] = (Math.random()-0.5) * 16;
+    pos[i*3+2] = 6 - Math.random() * (depth + 22);
+    seed[i] = Math.random()*Math.PI*2;
+    sz[i] = 0.03 + Math.random()*0.10;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos,3));
+  g.setAttribute('size', new THREE.BufferAttribute(sz,1));
+  const m = new THREE.PointsMaterial({
+    color:0xffcfa8, size:0.075, transparent:true, opacity:0.55,
+    blending:THREE.AdditiveBlending, depthWrite:false, sizeAttenuation:true
+  });
+  const p = new THREE.Points(g,m);
+  scene.add(p);
+  return { p, pos, seed, N };
+})();
+
+/* =========================================================
+   SCROLL
+   ========================================================= */
+const smooth = t => t*t*(3-2*t);
+const range  = (t,a,b) => THREE.MathUtils.clamp((t-a)/(b-a), 0, 1);
+
+let scroll = 0, target = 0;
+function readScroll(){
+  const max = document.body.scrollHeight - innerHeight;
+  target = max > 0 ? THREE.MathUtils.clamp(scrollY/max, 0, 1) : 0;
+}
+addEventListener('scroll', readScroll, { passive:true });
+readScroll();
+
+// mouse se halka sa jhukav - scene "zinda" ho jata hai
+let mx = 0, my = 0, tmx = 0, tmy = 0;
+addEventListener('pointermove', e => {
+  tmx = (e.clientX / innerWidth  - 0.5) * 2;
+  tmy = (e.clientY / innerHeight - 0.5) * 2;
+}, { passive:true });
+
+const hint = document.getElementById('hint');
+const clock = new THREE.Clock();
+const TRAVEL = shots.length * SPACING;
+
+function frame(){
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const time = clock.elapsedTime;
+
+  scroll += (target - scroll) * Math.min(1, dt * 5.5);
+  mx += (tmx - mx) * Math.min(1, dt * 3);
+  my += (tmy - my) * Math.min(1, dt * 3);
+  const t = scroll;
+
+  // ---- camera aage barhta hai, tasveeron ke beech se ----
+  const z = 6.5 - smooth(t) * (TRAVEL + 3.5);
+  camera.position.set(
+    Math.sin(t * 5.2) * 0.55 + mx * 0.32,
+    Math.sin(t * 3.4) * 0.30 - my * 0.22,
+    z
+  );
+  camera.rotation.z = Math.sin(t * 2.6) * 0.012;
+  camera.lookAt(mx * 0.5, -my * 0.35, z - 6);
+
+  // FOV thora khulta hai - "andar khinchne" wala ehsaas
+  camera.fov = 38 + smooth(range(t, 0.6, 1)) * 6;
+  camera.updateProjectionMatrix();
+
+  // ---- har tasveer camera ke faasle se khulti aur band hoti hai ----
+  for (const s of shots){
+    const d = Math.abs(camera.position.z - s.z);
+    const vis = THREE.MathUtils.clamp(1 - (d - 1.2) / 6.5, 0, 1);
+    const o = smooth(vis);
+    s.mesh.material.opacity  = o;
+    s.frame.material.opacity = o * 0.90;
+    s.halo.material.opacity  = o * 0.20;
+    // qareeb aate hue halka sa bara hota hai
+    const k = 1 + (1 - Math.min(d / 9, 1)) * 0.055;
+    s.grp.scale.setScalar(k);
+    s.grp.position.y += Math.sin(time * 0.55 + s.z) * 0.00035;   // saans lene jaisi harkat
+    if (s.video){ (o > 0.12) ? s.video.play().catch(()=>{}) : s.video.pause(); }
+  }
+
+  // ---- zarray ----
+  const arr = dust.p.geometry.attributes.position.array;
+  for (let i=0;i<dust.N;i++){
+    arr[i*3+1] += 0.0018 + (i % 4) * 0.0004;
+    if (arr[i*3+1] > 9) arr[i*3+1] = -9;
+    arr[i*3] = dust.pos[i*3] + Math.sin(time*0.4 + dust.seed[i]) * 0.55;
+  }
+  dust.p.geometry.attributes.position.needsUpdate = true;
+
+  // ---- beats ----
+  CONFIG.beats.forEach((b,i) => beatNodes[i].classList.toggle('on', t >= b.at[0] && t <= b.at[1]));
+  hint.classList.toggle('gone', t > 0.025);
+
+  // aakhir mein roshni barhti hai
+  renderer.toneMappingExposure = 1.0 + smooth(range(t, 0.68, 1)) * 0.40;
+
+  renderer.render(scene, camera);
+}
+frame();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  readScroll();
+});
+
+/* ---- music (file aane par chalega) ---- */
+const audio = new Audio('music.mp3');
+audio.loop = true; audio.volume = 0;
+let playing = false;
+document.getElementById('snd').addEventListener('click', () => {
+  playing = !playing;
+  if (playing){
+    audio.play().then(() => {
+      let v = 0;
+      const fade = setInterval(() => { v = Math.min(0.45, v + 0.02); audio.volume = v;
+        if (v >= 0.45) clearInterval(fade); }, 90);
+    }).catch(()=>{});
+    document.getElementById('snd').textContent = '❙❙';
+  } else {
+    audio.pause();
+    document.getElementById('snd').textContent = '♪';
+  }
+});
+
+setTimeout(() => document.getElementById('load').classList.add('gone'), 700);
+</script>
+</body>
+</html>
